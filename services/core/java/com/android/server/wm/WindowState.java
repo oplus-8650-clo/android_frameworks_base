@@ -23,6 +23,7 @@ import static android.app.AppOpsManager.OP_SYSTEM_ALERT_WINDOW;
 import static android.app.AppOpsManager.OP_NONE;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_DREAM;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
+import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.content.pm.ActivityInfo.CONFIG_WINDOW_CONFIGURATION;
 import static android.content.res.Configuration.ORIENTATION_LANDSCAPE;
 import static android.graphics.GraphicsProtos.dumpPointProto;
@@ -69,12 +70,14 @@ import static android.os.InputConstants.DEFAULT_DISPATCHING_TIMEOUT_MILLIS;
 import static android.os.PowerManager.DRAW_WAKE_LOCK;
 import static android.os.Trace.TRACE_TAG_WINDOW_MANAGER;
 import static android.util.SequenceUtils.getNextSeq;
+import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.SurfaceControl.Transaction;
 import static android.view.ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_CONTENT;
 import static android.view.ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_FRAME;
 import static android.view.ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION;
 import static android.view.ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_VISIBLE;
 import static android.view.WindowInsets.Type.navigationBars;
+import static android.view.WindowInsets.Type.statusBars;
 import static android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE;
 import static android.view.WindowLayout.UNSPECIFIED_LENGTH;
 import static android.view.WindowManager.LayoutParams.FIRST_SUB_WINDOW;
@@ -845,6 +848,10 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         if (mRequestedVisibleTypes != requestedVisibleTypes) {
             final int changedTypes = mRequestedVisibleTypes ^ requestedVisibleTypes;
             mRequestedVisibleTypes = requestedVisibleTypes;
+            if ((changedTypes & (statusBars() | navigationBars())) != 0 && mHasSurface
+                    && mActivityRecord != null && mActivityRecord.shouldForceCutoutFullscreen()) {
+                notifyInsetsChanged();
+            }
             return changedTypes;
         }
         return 0;
@@ -1692,6 +1699,15 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
                 rawInsetsState);
         return insetsPolicy.adjustInsetsForWindow(this, insetsStateForWindow,
                 includeTransient);
+    }
+
+    /** Lets opted-in apps use the complete display while playing immersive landscape content. */
+    boolean shouldIgnoreCutoutInsets(Rect displayFrame) {
+        return mActivityRecord != null && getDisplayId() == DEFAULT_DISPLAY
+                && getWindowingMode() == WINDOWING_MODE_FULLSCREEN && mAttrs.isFullscreen()
+                && displayFrame.width() > displayFrame.height()
+                && !isRequestedVisible(statusBars() | navigationBars())
+                && mActivityRecord.shouldForceCutoutFullscreen();
     }
 
     private InsetsState getMergedInsetsState() {

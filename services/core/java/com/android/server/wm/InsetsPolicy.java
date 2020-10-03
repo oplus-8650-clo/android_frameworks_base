@@ -352,7 +352,20 @@ class InsetsPolicy {
         }
         state = adjustVisibilityForIme(target, state, state == originalState);
         state = mPolicy.replaceInsetsSourcesIfNeeded(state, state == originalState);
-        return adjustInsetsForRoundedCorners(target.mToken, state, state == originalState);
+        state = adjustInsetsForRoundedCorners(target.mToken, state, state == originalState);
+        if (!state.getDisplayCutout().isEmpty()
+                && target.shouldIgnoreCutoutInsets(state.getDisplayFrame())) {
+            if (state == originalState) {
+                state = new InsetsState(state);
+            }
+            state.setDisplayCutout(DisplayCutout.NO_CUTOUT);
+            for (int i = state.sourceSize() - 1; i >= 0; i--) {
+                if (state.sourceAt(i).getType() == Type.displayCutout()) {
+                    state.removeSourceAt(i);
+                }
+            }
+        }
+        return state;
     }
 
     @NonNull
