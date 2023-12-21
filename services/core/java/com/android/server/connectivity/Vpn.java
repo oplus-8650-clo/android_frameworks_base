@@ -19,6 +19,8 @@ package com.android.server.connectivity;
 import static android.Manifest.permission.BIND_VPN_SERVICE;
 import static android.Manifest.permission.CONTROL_VPN;
 import static android.content.pm.PackageManager.PERMISSION_GRANTED;
+import static android.net.ConnectivitySettingsManager.PRIVATE_DNS_MODE_OPPORTUNISTIC;
+import static android.net.ConnectivitySettingsManager.PRIVATE_DNS_MODE_PROVIDER_HOSTNAME;
 import static android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED;
 import static android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN;
 import static android.net.NetworkCapabilities.TRANSPORT_CELLULAR;
@@ -56,6 +58,7 @@ import android.content.pm.ResolveInfo;
 import android.content.pm.UserInfo;
 import android.net.ConnectivityDiagnosticsManager;
 import android.net.ConnectivityManager;
+import android.net.ConnectivitySettingsManager;
 import android.net.INetd;
 import android.net.INetworkManagementEventObserver;
 import android.net.Ikev2VpnProfile;
@@ -698,7 +701,30 @@ public class Vpn {
                         false /* longLivedTcpConnectionsExpensive */))
                 .build();
 
+        restoreLegacyPrivateDnsMode();
         loadAlwaysOnPackage();
+    }
+
+    /** Recovers Private DNS after upgrading from a build that changed the global mode for VPNs. */
+    private void restoreLegacyPrivateDnsMode() {
+        BinderUtils.withCleanCallingIdentity(() -> {
+            final int mode = mSystemServices.settingsSecureGetIntForUser(
+                    Settings.Secure.VPN_ENFORCE_DNS_STORE, -1, mUserId);
+            if (mode != PRIVATE_DNS_MODE_OPPORTUNISTIC
+                    && mode != PRIVATE_DNS_MODE_PROVIDER_HOSTNAME) {
+                return;
+            }
+            // The old override wrote an explicit Off setting.
+            if ("off".equals(Settings.Global.getString(mUserIdContext.getContentResolver(),
+                    Settings.Global.PRIVATE_DNS_MODE))) {
+                ConnectivitySettingsManager.setPrivateDnsMode(mUserIdContext, mode);
+                if (ConnectivitySettingsManager.getPrivateDnsMode(mUserIdContext) != mode) {
+                    return;
+                }
+            }
+            mSystemServices.settingsSecurePutIntForUser(
+                    Settings.Secure.VPN_ENFORCE_DNS_STORE, -1, mUserId);
+        });
     }
 
     /**
