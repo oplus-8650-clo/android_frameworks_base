@@ -19,7 +19,9 @@ package com.android.server.vibrator;
 import android.annotation.NonNull;
 import android.os.SystemClock;
 import android.os.Trace;
+import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.os.vibrator.StepSegment;
 import android.os.vibrator.VibrationEffectSegment;
 import android.util.Slog;
@@ -82,6 +84,38 @@ final class SetAmplitudeVibratorStep extends AbstractComposedVibratorStep {
             }
 
             float amplitude = stepSegment.getAmplitude();
+            if (amplitude > 0 && mPendingVibratorOffDeadline <= now
+                    && stepSegment.getDuration() <= LiveTapWaveforms.MAX_SHORT_DURATION_MS
+                    && LiveTapWaveforms.getInstance() != null
+                    && (conductor.isShortLiveTapWaveform(effect)
+                            || (effect.getRepeatIndex() < 0 && endsPulse()))) {
+                VibrationAttributes attrs = getVibration().callerInfo.attrs;
+                int usage = attrs.getUsage();
+                float pulseAmplitude = amplitude;
+                if (attrs.getUsageClass() == VibrationAttributes.USAGE_CLASS_FEEDBACK) {
+                    int intensity = conductor.vibrationSettings.getCurrentIntensity(usage);
+                    if (intensity == Vibrator.VIBRATION_INTENSITY_OFF) {
+                        intensity = conductor.vibrationSettings.getDefaultIntensity(usage);
+                    }
+                    pulseAmplitude = LiveTapWaveforms.limitFeedbackAmplitude(amplitude, intensity);
+                }
+                conductor.nextVibratorCallbackStepId(getVibratorId());
+                long duration = vibrator.onShortHaptic(
+                        stepSegment.getDuration(), pulseAmplitude, usage, isStandalonePulse());
+                if (duration > 0) {
+                    getVibration().stats.reportVibratorOn(duration);
+                    long endTime = isStandalonePulse() ? vibrator.getShortHapticEndTime() : 0;
+                    if (endTime > 0) {
+                        // Keep the motor pending until completion, even if cancellation arrives
+                        // just after the scheduled end time.
+                        handleVibratorOnResult(duration);
+                        return nextSteps(endTime, /* segmentsPlayed= */ 1);
+                    }
+                    mVibratorOnResult = duration;
+                    mPendingVibratorOffDeadline = SystemClock.uptimeMillis() + duration;
+                    return nextSteps(mPendingVibratorOffDeadline, /* segmentsPlayed= */ 1);
+                }
+            }
             if (amplitude == 0) {
                 if (mPendingVibratorOffDeadline > now) {
                     // Amplitude cannot be set to zero, so stop the vibrator.
@@ -110,6 +144,20 @@ final class SetAmplitudeVibratorStep extends AbstractComposedVibratorStep {
         } finally {
             Trace.traceEnd(Trace.TRACE_TAG_VIBRATOR);
         }
+    }
+
+    // Adjacent amplitude steps describe one continuous vibration. A silence separates pulses.
+    private boolean endsPulse() {
+        List<VibrationEffectSegment> segments = effect.getSegments();
+        for (int i = segmentIndex + 1; i < segments.size(); i++) {
+            if (!(segments.get(i) instanceof StepSegment next)) {
+                return true;
+            }
+            if (next.getDuration() > 0) {
+                return next.getAmplitude() == 0;
+            }
+        }
+        return true;
     }
 
     private List<Step> turnVibratorBackOn(long remainingDuration) {

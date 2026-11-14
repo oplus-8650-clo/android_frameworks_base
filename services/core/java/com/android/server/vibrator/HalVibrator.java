@@ -120,6 +120,17 @@ interface HalVibrator {
      */
     long on(long vibrationId, long stepId, long milliseconds);
 
+    /** Plays a calibrated pulse. The vibration thread stops standalone short haptics. */
+    default long onShortHaptic(long milliseconds, float amplitude, int usage,
+            boolean standalone) {
+        return 0;
+    }
+
+    /** End time of a hardware pulse that may finish when softly cancelled. */
+    default long getShortHapticEndTime() {
+        return 0;
+    }
+
     /**
      * Plays vendor vibration effect, using {@code vibrationId} and {@code stepId} for completion
      * callback.
@@ -141,6 +152,15 @@ interface HalVibrator {
      * do not support the input or a negative number if the operation failed.
      */
     long on(long vibrationId, long stepId, PrebakedSegment prebaked);
+
+    /**
+     * Plays a predefined effect with usage information. For standalone pulses the vibration
+     * thread can stop playback at {@link #getShortHapticEndTime()} without a HAL callback.
+     */
+    default long onPrebaked(long vibrationId, long stepId, PrebakedSegment prebaked,
+            int usage, boolean standalone) {
+        return on(vibrationId, stepId, prebaked);
+    }
 
     /**
      * Plays a composition of vibration primitives, using {@code vibrationId} and {@code stepId} for

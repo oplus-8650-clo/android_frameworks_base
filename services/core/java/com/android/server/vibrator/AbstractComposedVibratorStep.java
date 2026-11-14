@@ -48,6 +48,11 @@ abstract class AbstractComposedVibratorStep extends AbstractVibratorStep {
         this.segmentIndex = index;
     }
 
+    protected boolean isStandalonePulse() {
+        return !conductor.isInSession && effect.getRepeatIndex() < 0
+                && effect.getSegments().size() == 1;
+    }
+
     /**
      * Return the {@link VibrationStepConductor#nextVibrateStep} to start right away, skipping the
      * current segment from the effect.

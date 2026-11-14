@@ -21,6 +21,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Point
 import android.os.Handler
+import android.os.RichTapVibrationEffect
 import android.util.Log
 import android.util.MathUtils
 import android.view.Gravity
@@ -105,6 +106,7 @@ constructor(
 
     @VisibleForTesting internal var params: EdgePanelParams = EdgePanelParams(resources)
     @VisibleForTesting internal var currentState: GestureState = GestureState.GONE
+    private val useLiveTap = RichTapVibrationEffect.isLivetapDevice()
     private var previousState: GestureState = GestureState.GONE
 
     // Screen attributes
@@ -926,7 +928,7 @@ constructor(
 
                 mView.popOffEdge(POP_ON_INACTIVE_VELOCITY)
 
-                performDeactivatedHapticFeedback()
+                if (!useLiveTap) performDeactivatedHapticFeedback()
                 updateRestingArrowDimens()
             }
             GestureState.FLUNG -> {
@@ -986,7 +988,10 @@ constructor(
     private fun performActivatedHapticFeedback() {
         vibratorHelper.performHapticFeedback(
             mView,
-            HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE,
+            // Stock SideGestureNavView plays effect 1 only on activation. LiveTap
+            // already uses that effect for the start of a gesture.
+            if (useLiveTap) HapticFeedbackConstants.GESTURE_START
+            else HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE,
         )
     }
 
