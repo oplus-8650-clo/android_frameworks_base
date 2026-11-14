@@ -19,7 +19,9 @@ package com.android.server.vibrator;
 import android.annotation.NonNull;
 import android.os.SystemClock;
 import android.os.Trace;
+import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.os.vibrator.StepSegment;
 import android.os.vibrator.VibrationEffectSegment;
 import android.util.Slog;
@@ -82,6 +84,38 @@ final class SetAmplitudeVibratorStep extends AbstractComposedVibratorStep {
             }
 
             float amplitude = stepSegment.getAmplitude();
+            // Replacing individual steps with fixed-duration pulses would distort amplitude
+            // envelopes, gaps and repeat intervals. Leave those on the normal waveform path.
+            if (!conductor.isInSession && mPendingVibratorOffDeadline <= now
+                    && LiveTapWaveforms.getInstance() != null
+                    && LiveTapWaveforms.isShortPulse(effect)) {
+                VibrationAttributes attrs = getVibration().callerInfo.attrs;
+                int usage = attrs.getUsage();
+                float pulseAmplitude = amplitude;
+                if (attrs.getUsageClass() == VibrationAttributes.USAGE_CLASS_FEEDBACK) {
+                    int intensity = conductor.vibrationSettings.getCurrentIntensity(usage);
+                    if (intensity == Vibrator.VIBRATION_INTENSITY_OFF) {
+                        intensity = conductor.vibrationSettings.getDefaultIntensity(usage);
+                    }
+                    pulseAmplitude = LiveTapWaveforms.limitFeedbackAmplitude(amplitude, intensity);
+                }
+                conductor.nextVibratorCallbackStepId(getVibratorId());
+                long duration = vibrator.onShortHaptic(
+                        stepSegment.getDuration(), pulseAmplitude, usage);
+                if (duration > 0) {
+                    getVibration().stats.reportVibratorOn(duration);
+                    long endTime = vibrator.getShortHapticEndTime();
+                    if (endTime > 0) {
+                        // Keep the motor pending until completion, even if cancellation arrives
+                        // just after the scheduled end time.
+                        handleVibratorOnResult(duration);
+                        return nextSteps(endTime, /* segmentsPlayed= */ 1);
+                    }
+                    mVibratorOnResult = duration;
+                    mPendingVibratorOffDeadline = SystemClock.uptimeMillis() + duration;
+                    return nextSteps(mPendingVibratorOffDeadline, /* segmentsPlayed= */ 1);
+                }
+            }
             if (amplitude == 0) {
                 if (mPendingVibratorOffDeadline > now) {
                     // Amplitude cannot be set to zero, so stop the vibrator.

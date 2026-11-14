@@ -53,15 +53,26 @@ public final class HapticFeedbackVibrationProvider {
 
     private final HapticFeedbackCustomization mHapticFeedbackCustomization;
 
+    @Nullable private final LiveTapWaveforms mLiveTapWaveforms;
+
     private float mKeyboardVibrationFixedAmplitude;
 
     public HapticFeedbackVibrationProvider(Resources res, VibratorInfo vibratorInfo) {
-        this(res, vibratorInfo, new HapticFeedbackCustomization(res, vibratorInfo));
+        this(res, vibratorInfo, new HapticFeedbackCustomization(res, vibratorInfo),
+                LiveTapWaveforms.getInstance());
     }
 
     @VisibleForTesting
     HapticFeedbackVibrationProvider(Resources res, VibratorInfo vibratorInfo,
             HapticFeedbackCustomization hapticFeedbackCustomization) {
+        this(res, vibratorInfo, hapticFeedbackCustomization, /* liveTapWaveforms= */ null);
+    }
+
+    @VisibleForTesting
+    HapticFeedbackVibrationProvider(Resources res, VibratorInfo vibratorInfo,
+            HapticFeedbackCustomization hapticFeedbackCustomization,
+            @Nullable LiveTapWaveforms liveTapWaveforms) {
+        mLiveTapWaveforms = liveTapWaveforms;
         mVibratorInfo = vibratorInfo;
         mHapticTextHandleEnabled = res.getBoolean(
                 com.android.internal.R.bool.config_enableHapticTextHandle);
@@ -225,6 +236,27 @@ public final class HapticFeedbackVibrationProvider {
      */
     @Nullable
     private VibrationEffect getVibrationForHapticFeedback(int effectId) {
+        if (mLiveTapWaveforms != null) {
+            int effect = switch (effectId) {
+                case HapticFeedbackConstants.CLOCK_TICK, HapticFeedbackConstants.CONTEXT_CLICK,
+                        HapticFeedbackConstants.TEXT_HANDLE_MOVE -> VibrationEffect.EFFECT_CLICK;
+                case HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.VIRTUAL_KEY,
+                        HapticFeedbackConstants.KEYBOARD_TAP,
+                        HapticFeedbackConstants.KEYBOARD_RELEASE,
+                        HapticFeedbackConstants.VIRTUAL_KEY_RELEASE,
+                        HapticFeedbackConstants.DRAG_CROSSING, HapticFeedbackConstants.GESTURE_START,
+                        HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE,
+                        HapticFeedbackConstants.GESTURE_END, HapticFeedbackConstants.EDGE_RELEASE,
+                        HapticFeedbackConstants.CONFIRM -> VibrationEffect.EFFECT_HEAVY_CLICK;
+                case HapticFeedbackConstants.CALENDAR_DATE -> VibrationEffect.EFFECT_THUD;
+                case HapticFeedbackConstants.REJECT -> VibrationEffect.EFFECT_DOUBLE_CLICK;
+                case HapticFeedbackConstants.EDGE_SQUEEZE -> VibrationEffect.EFFECT_TEXTURE_TICK;
+                default -> -1;
+            };
+            if (mLiveTapWaveforms.get(LiveTapWaveforms.fromPrebaked(effect)) != null) {
+                return VibrationEffect.get(effect);
+            }
+        }
         switch (effectId) {
             case HapticFeedbackConstants.CONTEXT_CLICK:
             case HapticFeedbackConstants.GESTURE_END:

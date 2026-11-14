@@ -38,6 +38,8 @@ import static android.view.HapticFeedbackConstants.CLOCK_TICK;
 import static android.view.HapticFeedbackConstants.CONFIRM;
 import static android.view.HapticFeedbackConstants.CONTEXT_CLICK;
 import static android.view.HapticFeedbackConstants.DRAG_START;
+import static android.view.HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE;
+import static android.view.HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE;
 import static android.view.HapticFeedbackConstants.KEYBOARD_RELEASE;
 import static android.view.HapticFeedbackConstants.KEYBOARD_TAP;
 import static android.view.HapticFeedbackConstants.NO_HAPTICS;
@@ -72,12 +74,14 @@ import com.android.internal.R;
 
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.nio.file.Files;
 
 public class HapticFeedbackVibrationProviderTest {
     @Rule public MockitoRule rule = MockitoJUnit.rule();
@@ -107,6 +111,33 @@ public class HapticFeedbackVibrationProviderTest {
     private VibratorInfo mVibratorInfo = VibratorInfo.EMPTY_VIBRATOR_INFO;
 
     @Mock private Resources mResourcesMock;
+
+    @Rule public final TemporaryFolder mFolder = new TemporaryFolder();
+
+    @Test
+    public void liveTap_thresholdsUseDistinctEffectsAndRespectCustomization() throws Exception {
+        mockVibratorPrimitiveSupport(PRIMITIVE_TICK);
+        File directory = mFolder.newFolder();
+        Files.writeString(new File(directory, "effect_waveform.xml").toPath(),
+                "<vibration_effect_map><effect effect_id=\"1\" waveform_id=\"2\""
+                        + " duration=\"45\" type=\"RAM\"/></vibration_effect_map>");
+        LiveTapWaveforms waveforms = LiveTapWaveforms.load(directory);
+        assertThat(waveforms).isNotNull();
+        SparseArray<VibrationEffect> gestures = new SparseArray<>();
+        gestures.put(GESTURE_THRESHOLD_ACTIVATE, PRIMITIVE_CLICK_EFFECT);
+        HapticFeedbackVibrationProvider provider = new HapticFeedbackVibrationProvider(
+                mResourcesMock, mVibratorInfo, new HapticFeedbackCustomization(
+                        new SparseArray<>(), new SparseArray<>(), new SparseArray<>(), gestures),
+                waveforms);
+
+        assertThat(provider.getVibration(GESTURE_THRESHOLD_ACTIVATE, USAGE_TOUCH))
+                .isEqualTo(VibrationEffect.get(VibrationEffect.EFFECT_HEAVY_CLICK));
+        assertThat(provider.getVibration(GESTURE_THRESHOLD_DEACTIVATE, USAGE_TOUCH))
+                .isEqualTo(VibrationEffect.startComposition()
+                        .addPrimitive(PRIMITIVE_TICK, 0.4f).compose());
+        assertThat(provider.getVibration(GESTURE_THRESHOLD_ACTIVATE, USAGE_GESTURE_INPUT))
+                .isEqualTo(PRIMITIVE_CLICK_EFFECT);
+    }
 
     @Test
     public void testNonExistentCustomization_useDefault() {
