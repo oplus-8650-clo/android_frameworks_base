@@ -75,8 +75,10 @@ abstract class PluginsModule {
 
         @Provides
         fun providesPackageConfig(context: Context): PackageConfig {
-            val privilegedPlugins = context.resources.getStringArray(R.array.config_pluginAllowlist)
-            return PackageConfig(*privilegedPlugins)
+            val resources = context.resources
+            val privilegedPlugins = resources.getStringArray(R.array.config_pluginAllowlist)
+            val devicePlugins = resources.getStringArray(R.array.config_devicePluginAllowlist)
+            return PackageConfig(*(privilegedPlugins + devicePlugins))
         }
     }
 }

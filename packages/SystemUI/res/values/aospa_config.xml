@@ -5,6 +5,9 @@
 -->
 <resources>
 
+    <!-- Additional SystemUI plugins preinstalled by the device. -->
+    <string-array name="config_devicePluginAllowlist" translatable="false" />
+
     <!-- Color of the UDFPS pressed view -->
     <color name="config_udfpsColor">#ffffffff</color>
 
