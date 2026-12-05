@@ -12053,11 +12053,18 @@ public final class Settings {
         public static final String DUAL_SHADE = "dual_shade";
 
         /**
-         * Whether the brightness slider is shown above the collapsed Quick Settings tiles.
+         * Whether the brightness slider is shown in collapsed Quick Settings.
          *
          * @hide
          */
         public static final String QQS_BRIGHTNESS_SLIDER = "qqs_brightness_slider";
+
+        /**
+         * Whether the brightness slider is shown below the Quick Settings tiles.
+         *
+         * @hide
+         */
+        public static final String QS_BRIGHTNESS_SLIDER_BOTTOM = "qs_brightness_slider_bottom";
 
        /**
          * 1 if it is allowed to remove the primary GAIA account. 0 by default.

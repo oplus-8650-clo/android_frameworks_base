@@ -26,6 +26,7 @@ import com.android.systemui.qs.panels.ui.viewmodel.editModeViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.mediaInRowInLandscapeViewModelFactory
 import com.android.systemui.qs.panels.ui.viewmodel.tileGridViewModelFactory
 import com.android.systemui.shade.ui.viewmodel.shadeHeaderViewModelFactory
+import com.android.systemui.shared.settings.data.repository.secureSettingsRepository
 
 val Kosmos.quickSettingsContainerViewModelFactory by
     Kosmos.Fixture {
@@ -44,6 +45,7 @@ val Kosmos.quickSettingsContainerViewModelFactory by
                     mediaViewModelFactory = mediaViewModelFactory,
                     mediaInRowInLandscapeViewModelFactory = mediaInRowInLandscapeViewModelFactory,
                     shadeDisplayTypeRepository = shadeDisplayTypeRepository,
+                    secureSettingsRepository = secureSettingsRepository,
                 )
             }
         }

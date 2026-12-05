@@ -462,6 +462,7 @@ private fun ContentScope.SingleShade(
                         }
                     },
                     mediaInRow = mediaInRow,
+                    brightnessBelowTiles = qqsViewModel.isBrightnessSliderBelowTiles,
                 )
             },
             scrollableScrim = { onContentHeightChanged, isScrimAtRest ->
@@ -512,12 +513,13 @@ private fun MediaAndQqsLayout(
     tiles: @Composable () -> Unit,
     media: @Composable () -> Unit,
     mediaInRow: Boolean,
+    brightnessBelowTiles: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val modifierAnimated =
         modifier.animateContentSizeNoClip(MaterialTheme.motionScheme.defaultSpatialSpec())
     Column(modifier = modifierAnimated, verticalArrangement = spacedBy(16.dp)) {
-        brightness()
+        if (!brightnessBelowTiles) brightness()
         if (mediaInRow) {
             Row(
                 horizontalArrangement = spacedBy(dimensionResource(R.dimen.qs_tile_margin_vertical)),
@@ -528,8 +530,9 @@ private fun MediaAndQqsLayout(
             }
         } else {
             tiles()
-            media()
         }
+        if (brightnessBelowTiles) brightness()
+        if (!mediaInRow) media()
     }
 }
 

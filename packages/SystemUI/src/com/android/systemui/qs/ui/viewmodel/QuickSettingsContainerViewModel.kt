@@ -16,6 +16,7 @@
 
 package com.android.systemui.qs.ui.viewmodel
 
+import android.provider.Settings
 import android.view.Display
 import com.android.systemui.brightness.ui.viewmodel.BrightnessSliderViewModel
 import com.android.systemui.display.data.repository.DisplayTypeRepository
@@ -31,6 +32,7 @@ import com.android.systemui.qs.panels.ui.viewmodel.MediaInRowInLandscapeViewMode
 import com.android.systemui.qs.panels.ui.viewmodel.TileGridViewModel
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.shade.ui.viewmodel.ShadeHeaderViewModel
+import com.android.systemui.shared.settings.data.repository.SecureSettingsRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -51,6 +53,7 @@ constructor(
     val mediaViewModelFactory: MediaViewModel.Factory,
     mediaInRowInLandscapeViewModelFactory: MediaInRowInLandscapeViewModel.Factory,
     @ShadeDisplayAware shadeDisplayTypeRepository: DisplayTypeRepository,
+    secureSettingsRepository: SecureSettingsRepository,
 ) : HydratedActivatable() {
 
     val isBrightnessSliderVisible by
@@ -61,6 +64,11 @@ constructor(
             .hydratedStateOf(
                 initialValue = shadeDisplayTypeRepository.displayType.value == Display.TYPE_INTERNAL
             )
+
+    val isBrightnessSliderBelowTiles by
+        secureSettingsRepository
+            .boolSetting(Settings.Secure.QS_BRIGHTNESS_SLIDER_BOTTOM, defaultValue = false)
+            .hydratedStateOf(initialValue = false)
 
     val isEditing by editModeViewModel.isEditing.hydratedStateOf()
 

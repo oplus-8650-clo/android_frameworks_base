@@ -64,6 +64,11 @@ constructor(
             }
             .hydratedStateOf(initialValue = false)
 
+    val isBrightnessSliderBelowTiles by
+        secureSettingsRepository
+            .boolSetting(Settings.Secure.QS_BRIGHTNESS_SLIDER_BOTTOM, defaultValue = false)
+            .hydratedStateOf(initialValue = false)
+
     private val qsColumnsViewModel = qsColumnsViewModelFactory.create(LOCATION_QQS, mediaUiBehavior)
     private val mediaInRowViewModel =
         mediaInRowInLandscapeViewModelFactory.create(LOCATION_QQS, mediaUiBehavior)
