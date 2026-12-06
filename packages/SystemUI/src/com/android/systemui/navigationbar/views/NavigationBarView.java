@@ -67,7 +67,6 @@ import com.android.systemui.Gefingerpoken;
 import com.android.systemui.model.SysUiState;
 import com.android.systemui.navigationbar.ScreenPinningNotify;
 import com.android.systemui.navigationbar.gestural.EdgeBackGestureHandler;
-import com.android.systemui.navigationbar.gestural.NavigationHandle;
 import com.android.systemui.navigationbar.views.buttons.ButtonDispatcher;
 import com.android.systemui.navigationbar.views.buttons.ContextualButton;
 import com.android.systemui.navigationbar.views.buttons.ContextualButtonGroup;
@@ -177,8 +176,7 @@ public class NavigationBarView extends FrameLayout {
     private boolean mShowSwipeUpUi;
     private UpdateActiveTouchRegionsCallback mUpdateActiveTouchRegionsCallback;
 
-    @Nullable
-    private ViewGroup mNavigationBarContents = null;
+    private Offset mBurnInOffset = new Offset(0, 0);
 
     private class NavTransitionListener implements TransitionListener {
         private boolean mBackTransitioning;
@@ -855,19 +853,24 @@ public class NavigationBarView extends FrameLayout {
     }
 
     public void offsetNavBar(Offset offset) {
+        mBurnInOffset = offset;
         if (isGesturalMode(mNavBarMode)) {
-            final NavigationHandle handle = (NavigationHandle) getHomeHandle().getCurrentView();
+            final View handle = getHomeHandle().getCurrentView();
             if (handle != null) {
                 handle.setTranslationY(offset.getY());
                 handle.invalidate();
             }
             return;
         }
-        if (mNavigationBarContents == null) {
+        final View currentView = getCurrentView();
+        final ViewGroup navButtons = currentView != null
+                ? currentView.findViewById(R.id.nav_buttons)
+                : null;
+        if (navButtons == null) {
             return;
         }
-        mNavigationBarContents.setTranslationX(offset.getX());
-        mNavigationBarContents.setTranslationY(offset.getY());
+        navButtons.setTranslationX(offset.getX());
+        navButtons.setTranslationY(offset.getY());
         invalidate();
     }
 
@@ -876,8 +879,6 @@ public class NavigationBarView extends FrameLayout {
         super.onFinishInflate();
         mNavigationInflaterView = findViewById(R.id.navigation_inflater);
         mNavigationInflaterView.setButtonDispatchers(mButtonDispatchers);
-
-        mNavigationBarContents = (ViewGroup) findViewById(R.id.nav_buttons);
 
         updateOrientationViews();
         reloadNavIcons();
@@ -950,11 +951,27 @@ public class NavigationBarView extends FrameLayout {
         mNavigationInflaterView.updateButtonDispatchersCurrentView();
         updateLayoutTransitionsEnabled();
         updateCurrentRotation();
+        if (mBurnInOffset.getX() != 0 || mBurnInOffset.getY() != 0) {
+            offsetNavBar(mBurnInOffset);
+        }
     }
 
     private void resetViews() {
         mHorizontal.setVisibility(View.GONE);
         mVertical.setVisibility(View.GONE);
+        resetNavButtonsTranslation(mHorizontal);
+        resetNavButtonsTranslation(mVertical);
+    }
+
+    private void resetNavButtonsTranslation(@Nullable View container) {
+        if (container == null) {
+            return;
+        }
+        final View navButtons = container.findViewById(R.id.nav_buttons);
+        if (navButtons != null) {
+            navButtons.setTranslationX(0f);
+            navButtons.setTranslationY(0f);
+        }
     }
 
     private void updateRecentsIcon() {

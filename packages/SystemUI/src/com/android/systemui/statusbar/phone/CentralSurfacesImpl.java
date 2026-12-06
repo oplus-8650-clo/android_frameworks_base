@@ -884,7 +884,9 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
                         () -> mTopUiController.setRequestTopUi(requestTopUi, componentTag)
                 )));
 
-        mBurnInProtectionController.setNavigationBarView(getNavigationBarView());
+        if (mWakefulnessLifecycle.getWakefulness() == WakefulnessLifecycle.WAKEFULNESS_AWAKE) {
+            mBurnInProtectionController.startShiftTimer();
+        }
     }
 
     @VisibleForTesting

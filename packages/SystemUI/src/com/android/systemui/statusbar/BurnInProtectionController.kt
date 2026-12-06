@@ -20,19 +20,20 @@ package com.android.systemui.statusbar.policy
 import android.content.Context
 import android.util.Log
 import com.android.internal.policy.SystemBarUtils
-import com.android.systemui.res.R
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.doze.util.zigzag
-import com.android.systemui.navigationbar.views.NavigationBarView
+import com.android.systemui.navigationbar.NavigationBarController
 import com.android.systemui.navigationbar.NavigationModeController
+import com.android.systemui.navigationbar.views.NavigationBarView
+import com.android.systemui.res.R
 import com.android.systemui.shared.system.QuickStepContract.isGesturalMode
 import com.android.systemui.statusbar.phone.PhoneStatusBarViewController.PhoneStatusBarBurnInProtectionHandler
-import com.android.systemui.statusbar.policy.ConfigurationController
+import com.android.systemui.statusbar.systemstatusicons.SystemStatusIconsInCompose
+import java.lang.ref.WeakReference
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -44,6 +45,7 @@ class BurnInProtectionController @Inject constructor(
     private val context: Context,
     configurationController: ConfigurationController,
     navigationModeController: NavigationModeController,
+    private val navigationBarController: NavigationBarController,
 ) : ConfigurationController.ConfigurationListener,
     NavigationModeController.ModeChangedListener {
 
@@ -57,7 +59,7 @@ class BurnInProtectionController @Inject constructor(
 
     private var navigationMode: Int = navigationModeController.addListener(this)
 
-    private var navigationBarView: NavigationBarView? = null
+    private var lastNavBarView: WeakReference<NavigationBarView>? = null
     private var statusBarBurnInProtectionHandler: PhoneStatusBarBurnInProtectionHandler? = null
 
     private var shiftJob: Job? = null
@@ -89,19 +91,28 @@ class BurnInProtectionController @Inject constructor(
                 ), getDimensionPixelSize(R.dimen.horizontal_max_shift)
             )
 
-            statusBarEndOffsetsX = Pair(
-                -getDimensionPixelSize(R.dimen.horizontal_max_shift),
-                minOf(
-                    getDimensionPixelSize(R.dimen.status_bar_padding_end),
-                    getDimensionPixelSize(R.dimen.horizontal_max_shift)
-                )
-            )
+            val endPadding = getDimensionPixelSize(R.dimen.status_bar_padding_end)
+            // The View-based icon row has its own end padding. Use half as travel when there
+            // is no outer padding so the icons still fit when the island scales the row down.
+            val endTravel = if (endPadding == 0 && !SystemStatusIconsInCompose.isEnabled) {
+                getDimensionPixelSize(R.dimen.status_bar_icons_padding_end) / 2
+            } else {
+                endPadding
+            }
+            val endShift = minOf(
+                endTravel,
+                getDimensionPixelSize(R.dimen.horizontal_max_shift),
+            ).coerceAtLeast(0)
+            statusBarEndOffsetsX = -endShift to endShift
 
-            maxStatusBarOffsetY = minOf(
-                SystemBarUtils.getStatusBarHeight(context) -
-                getDimensionPixelSize(com.android.internal.R.dimen.status_bar_height_default),
-                getDimensionPixelSize(R.dimen.vertical_max_shift)
-            ) / 2
+            maxStatusBarOffsetY = maxOf(
+                0,
+                minOf(
+                    SystemBarUtils.getStatusBarHeight(context) -
+                    getDimensionPixelSize(com.android.internal.R.dimen.status_bar_height_default),
+                    getDimensionPixelSize(R.dimen.vertical_max_shift)
+                ) / 2
+            )
         }
         calculateNavBarMaxOffset()
         logD {
@@ -131,14 +142,13 @@ class BurnInProtectionController @Inject constructor(
         }
     }
 
-    fun setNavigationBarView(navigationBarView: NavigationBarView?) {
-        this.navigationBarView = navigationBarView
-    }
-
     fun setPhoneStatusBarBurnInProtectionHandler(
         handler: PhoneStatusBarBurnInProtectionHandler?
     ) {
         this.statusBarBurnInProtectionHandler = handler
+        if (handler != null && statusBarOffsets != Pair(Offset.Zero, Offset.Zero)) {
+            handler.offsetStatusBar(statusBarOffsets.first, statusBarOffsets.second)
+        }
     }
 
     fun startShiftTimer() {
@@ -171,14 +181,16 @@ class BurnInProtectionController @Inject constructor(
     }
 
     private fun getBurnInOffset(maxOffset: Int): Int {
+        if (maxOffset <= 0) return 0
         val amplitude = maxOffset.toFloat()
         val period = amplitude * 2
-        val mult = if ((shiftCounter / period) % 2 == 0f) 1 else -1
+        val mult = if ((shiftCounter / period).toInt() % 2 == 0) 1 else -1
         return mult * Math.round(zigzag(shiftCounter.toFloat(), amplitude, period))
     }
 
     private fun getBurnInOffset(offsetLimits: Pair<Int, Int>): Int {
         val amplitude = (offsetLimits.second - offsetLimits.first).toFloat()
+        if (amplitude <= 0f) return offsetLimits.first
         val period = amplitude * 2
         return Math.round(
             zigzag(shiftCounter.toFloat(), amplitude, period) + offsetLimits.first
@@ -193,12 +205,14 @@ class BurnInProtectionController @Inject constructor(
             statusBarBurnInProtectionHandler?.offsetStatusBar(sbOffset.first, sbOffset.second)
             statusBarOffsets = sbOffset
         }
-        if (nbOffset != navBarOffset) {
+        val currentNavBarView = navigationBarController.defaultNavigationBarView
+        if (nbOffset != navBarOffset || currentNavBarView !== lastNavBarView?.get()) {
             logD {
                 "Translating navbar"
             }
-            navigationBarView?.offsetNavBar(nbOffset)
+            currentNavBarView?.offsetNavBar(nbOffset)
             navBarOffset = nbOffset
+            lastNavBarView = currentNavBarView?.let(::WeakReference)
         }
     }
 
@@ -207,12 +221,11 @@ class BurnInProtectionController @Inject constructor(
         logD {
             "Cancelling shift job"
         }
-        coroutineScope.launch {
-            shiftJob?.cancelAndJoin()
-            updateViews(Pair(Offset.Zero, Offset.Zero), Offset.Zero)
-            logD {
-                "Cancelled shift job"
-            }
+        shiftJob?.cancel()
+        shiftJob = null
+        updateViews(Pair(Offset.Zero, Offset.Zero), Offset.Zero)
+        logD {
+            "Cancelled shift job"
         }
     }
 
