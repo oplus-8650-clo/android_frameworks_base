@@ -27,6 +27,7 @@ import com.android.systemui.SysuiTestCase
 import com.android.systemui.statusbar.StatusBarIconView
 import com.android.systemui.statusbar.StatusBarIconView.STATE_DOT
 import com.android.systemui.statusbar.StatusBarIconView.STATE_HIDDEN
+import com.android.systemui.statusbar.StatusBarIconView.STATE_ICON
 import junit.framework.Assert.assertEquals
 import junit.framework.Assert.assertFalse
 import junit.framework.Assert.assertTrue
@@ -231,6 +232,34 @@ class NotificationIconContainerTest : SysuiTestCase() {
         assertEquals(STATE_DOT, iconContainer.getIconState(iconThree).visibleState)
         assertEquals(STATE_HIDDEN, iconContainer.getIconState(iconFour).visibleState)
         assertTrue(iconContainer.areIconsOverflowing())
+    }
+
+    @Test
+    fun islandCompact_usesAvailableWidthAndRestoresNormalCountLimitOnExit() {
+        iconContainer.setActualPaddingStart(0f)
+        iconContainer.setActualPaddingEnd(0f)
+        iconContainer.setActualLayoutWidth(30)
+        iconContainer.setIconSize(10)
+        iconContainer.setMaxIconsAmount(1)
+        val icons = List(3) { mockStatusBarIcon().also { iconContainer.addView(it) } }
+        val states = icons.map { iconContainer.getIconState(it) }
+        states.forEach { it.iconAppearAmount = 1f }
+
+        iconContainer.setIslandCompact(true)
+        iconContainer.calculateIconXTranslations()
+        assertTrue(states.all { it.visibleState == STATE_ICON })
+        assertEquals(listOf(0f, 10f, 20f), states.map { it.xTranslation })
+
+        iconContainer.setActualLayoutWidth(25)
+        iconContainer.calculateIconXTranslations()
+        assertEquals(1, states.count { it.visibleState == STATE_ICON })
+        assertEquals(1, states.count { it.visibleState == STATE_DOT })
+
+        iconContainer.setActualLayoutWidth(100)
+        iconContainer.setIslandCompact(false)
+        iconContainer.calculateIconXTranslations()
+        assertEquals(1, states.count { it.visibleState == STATE_ICON })
+        assertEquals(1, states.count { it.visibleState == STATE_DOT })
     }
 
     @Test

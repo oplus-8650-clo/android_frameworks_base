@@ -12066,6 +12066,21 @@ public final class Settings {
          */
         public static final String QS_BRIGHTNESS_SLIDER_BOTTOM = "qs_brightness_slider_bottom";
 
+        /** @hide */
+        public static final String STATUS_BAR_SHOW_DYNAMIC_ISLAND = "status_bar_show_dynamic_island";
+
+        /** @hide */
+        public static final String DYNAMIC_ISLAND_MEDIA = "dynamic_island_media";
+
+        /** @hide */
+        public static final String DYNAMIC_ISLAND_NOTIFICATIONS = "dynamic_island_notifications";
+
+        /** @hide */
+        public static final String DYNAMIC_ISLAND_SYSTEM_EVENTS = "dynamic_island_system_events";
+
+        /** @hide */
+        public static final String DYNAMIC_ISLAND_LANDSCAPE = "dynamic_island_landscape";
+
        /**
          * 1 if it is allowed to remove the primary GAIA account. 0 by default.
          * @hide

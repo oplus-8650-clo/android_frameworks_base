@@ -212,5 +212,9 @@ interface ISystemUiProxy {
      */
     oneway void onSleepEvent(in MotionEvent event) = 63;
 
-    // Next id = 64
+    /** Requests the active media island's screen bounds for a gesture-home animation. */
+    @nullable Rect requestDynamicIslandHomeTarget(String packageName, int userId, int rotation)
+        = 64;
+
+    // Next id = 65
 }

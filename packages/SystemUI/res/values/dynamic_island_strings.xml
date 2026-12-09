@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="dynamic_island_expand">Show live activities</string>
+    <string name="dynamic_island_collapse">Close live activities</string>
+    <string name="dynamic_island_flashlight">Flashlight</string>
+    <string name="dynamic_island_flashlight_on">On</string>
+    <string name="dynamic_island_turn_off_flashlight">Turn off flashlight</string>
+    <string name="dynamic_island_answer">Answer</string>
+    <string name="dynamic_island_decline">Decline</string>
+    <string name="dynamic_island_hang_up">Hang up</string>
+    <string name="dynamic_island_media_playback">Media playback</string>
+    <string name="dynamic_island_seek">Playback position</string>
+    <string name="dynamic_island_play">Play</string>
+    <string name="dynamic_island_pause">Pause</string>
+    <string name="dynamic_island_next">Next track</string>
+    <string name="dynamic_island_previous">Previous track</string>
+    <string name="dynamic_island_activity_position">Activity %1$d of %2$d</string>
+    <string name="dynamic_island_next_activity">Next activity</string>
+    <string name="dynamic_island_previous_activity">Previous activity</string>
+    <string name="dynamic_island_flashlight_brightness">Flashlight brightness</string>
+    <string name="dynamic_island_flashlight_level">%1$d/%2$d</string>
+</resources>

@@ -101,6 +101,7 @@ public class NotificationIconContainer extends ViewGroup {
     }.setDuration(200).setDelay(50);
 
     private int mMaxIcons = Integer.MAX_VALUE;
+    private boolean mIslandCompact;
     private boolean mOverrideIconColor;
     private boolean mUseInverseOverrideIconColor;
     private boolean mIsStaticLayout = true;
@@ -198,7 +199,7 @@ public class NotificationIconContainer extends ViewGroup {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         final int childCount = getChildCount();
-        final int maxVisibleIcons = mMaxIcons;
+        final int maxVisibleIcons = mIslandCompact ? Integer.MAX_VALUE : mMaxIcons;
         final int width = MeasureSpec.getSize(widthMeasureSpec);
         final int childWidthSpec = MeasureSpec.makeMeasureSpec(width, MeasureSpec.UNSPECIFIED);
         int totalWidth = (int) (getActualPaddingStart() + getActualPaddingEnd());
@@ -451,7 +452,7 @@ public class NotificationIconContainer extends ViewGroup {
         mIsShowingOverflowDot = false;
         mWasOverflowForced = false;
         int childCount = getChildCount();
-        int maxVisibleIcons = mMaxIcons;
+        int maxVisibleIcons = mIslandCompact ? Integer.MAX_VALUE : mMaxIcons;
         float layoutRight = getRightBound();
         mVisualOverflowStart = 0;
         mFirstVisibleIconState = null;
@@ -633,6 +634,15 @@ public class NotificationIconContainer extends ViewGroup {
         return mIconStates.get(icon);
     }
 
+    /** Uses the measured width to decide if notifications need an overflow dot. */
+    public void setIslandCompact(boolean compact) {
+        if (mIslandCompact != compact) {
+            mIslandCompact = compact;
+            mDisallowNextAnimation = true;
+            requestLayout();
+        }
+    }
+
     public void setMaxIconsAmount(int maxIcons) {
         mMaxIcons = maxIcons;
     }
@@ -767,6 +777,9 @@ public class NotificationIconContainer extends ViewGroup {
                 if (animate) {
                     animateTo(icon, animationProperties);
                 } else {
+                    if (mIslandCompact || mDisallowNextAnimation) {
+                        cancelAnimations(view);
+                    }
                     super.applyToView(view);
                 }
                 sTempProperties.setAnimationEndAction(null);
@@ -783,6 +796,7 @@ public class NotificationIconContainer extends ViewGroup {
                             || (visibleState == StatusBarIconView.STATE_DOT
                             && icon.getVisibleState() == StatusBarIconView.STATE_HIDDEN);
             return mAnimationsEnabled
+                    && !mIslandCompact
                     && !mDisallowNextAnimation
                     && !noAnimations
                     && !isLowPriorityIconChange;

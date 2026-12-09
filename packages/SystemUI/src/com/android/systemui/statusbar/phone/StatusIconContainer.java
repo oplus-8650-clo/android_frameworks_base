@@ -67,6 +67,8 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
     private int mUnderflowStart = 0;
     // Whether or not we can draw into the underflow space
     private boolean mNeedsUnderflow;
+    private boolean mIslandCompact;
+    private boolean mWasIslandCompact;
     // Individual StatusBarIconViews draw their etc dots centered in this width
     private int mIconDotFrameWidth;
     private boolean mQsExpansionTransitioning;
@@ -104,6 +106,14 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
         mShouldRestrictIcons = should;
     }
 
+    /** Places the constrained icon row without running per-icon position animations. */
+    public void setIslandCompact(boolean compact) {
+        if (mIslandCompact != compact) {
+            mIslandCompact = compact;
+            requestLayout();
+        }
+    }
+
     public boolean isRestrictingIcons() {
         return mShouldRestrictIcons;
     }
@@ -135,6 +145,7 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
         resetViewStates();
         calculateIconTranslations();
         applyIconStates();
+        mWasIslandCompact = mIslandCompact;
     }
 
     @Override
@@ -171,19 +182,20 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
         }
 
         int visibleCount = mMeasureViews.size();
+        boolean restrictIconCount = mShouldRestrictIcons && !mIslandCompact;
         int maxVisible = visibleCount <= MAX_ICONS ? MAX_ICONS : MAX_ICONS - 1;
         int totalWidth = mPaddingLeft + mPaddingRight;
         boolean trackWidth = true;
 
         // Measure all children so that they report the correct width
         int childWidthSpec = MeasureSpec.makeMeasureSpec(specWidth, MeasureSpec.UNSPECIFIED);
-        mNeedsUnderflow = mShouldRestrictIcons && visibleCount > MAX_ICONS;
+        mNeedsUnderflow = restrictIconCount && visibleCount > MAX_ICONS;
         for (int i = 0; i < visibleCount; i++) {
             // Walking backwards
             View child = mMeasureViews.get(visibleCount - i - 1);
             measureChild(child, childWidthSpec, heightMeasureSpec);
             int spacing = i == visibleCount - 1 ? 0 : mIconSpacing;
-            if (mShouldRestrictIcons) {
+            if (restrictIconCount) {
                 if (i < maxVisible && trackWidth) {
                     totalWidth += getViewTotalMeasuredWidth(child) + spacing;
                 } else if (trackWidth) {
@@ -350,7 +362,7 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
             translationX -= mIconSpacing;
         }
 
-        // Show either 1-MAX_ICONS icons, or (MAX_ICONS - 1) icons + overflow
+        // A compact lane is already bounded by its measured width.
         int totalVisible = mLayoutStates.size();
         int maxVisible = totalVisible <= MAX_ICONS ? MAX_ICONS : MAX_ICONS - 1;
 
@@ -365,7 +377,7 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
             StatusIconState state = mLayoutStates.get(i);
             // Allow room for underflow if we found we need it in onMeasure
             if ((mNeedsUnderflow && (state.getXTranslation() < (contentStart + mUnderflowWidth)))
-                    || (mShouldRestrictIcons && (visible >= maxVisible))) {
+                    || (mShouldRestrictIcons && !mIslandCompact && visible >= maxVisible)) {
                 firstUnderflowIndex = i;
                 break;
             }
@@ -406,7 +418,7 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
             View child = getChildAt(i);
             StatusIconState vs = getViewStateFromChild(child);
             if (vs != null) {
-                vs.applyToView(child);
+                vs.applyToView(child, !mIslandCompact && !mWasIslandCompact);
                 vs.qsExpansionTransitioning = mQsExpansionTransitioning;
             }
         }
@@ -430,12 +442,17 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
         return (StatusIconState) child.getTag(R.id.status_bar_view_state_tag);
     }
 
-    private static int getViewTotalMeasuredWidth(View child) {
-        return child.getMeasuredWidth() + child.getPaddingStart() + child.getPaddingEnd();
+    private int getViewTotalMeasuredWidth(View child) {
+        return child.getMeasuredWidth() + getExtraIconPadding(child);
     }
 
-    private static int getViewTotalWidth(View child) {
-        return child.getWidth() + child.getPaddingStart() + child.getPaddingEnd();
+    private int getViewTotalWidth(View child) {
+        return child.getWidth() + getExtraIconPadding(child);
+    }
+
+    private int getExtraIconPadding(View child) {
+        // The icon view's measured width already includes its internal padding.
+        return mIslandCompact ? 0 : child.getPaddingStart() + child.getPaddingEnd();
     }
 
     /** A {@link ViewState} that also stores the icon's visibility state. */
@@ -455,6 +472,10 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
 
         @Override
         public void applyToView(View view) {
+            applyToView(view, true);
+        }
+
+        private void applyToView(View view, boolean animate) {
             float parentWidth = 0;
             if (view.getParent() instanceof View) {
                 parentWidth = ((View) view.getParent()).getWidth();
@@ -466,6 +487,16 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
                 return;
             }
             StatusIconDisplayable icon = (StatusIconDisplayable) view;
+            if (!animate) {
+                cancelAnimations(view);
+                icon.setVisibleState(visibleState, false);
+                super.applyToView(view);
+                qsExpansionTransitioning = false;
+                justAdded = false;
+                distanceToViewEnd = currentDistanceToEnd;
+                return;
+            }
+
             AnimationProperties animationProperties = null;
             boolean animateVisibility = true;
 

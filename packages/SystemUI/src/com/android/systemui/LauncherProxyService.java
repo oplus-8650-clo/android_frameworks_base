@@ -127,6 +127,7 @@ import com.android.systemui.shared.system.actioncorner.ActionCornerConstants.Act
 import com.android.systemui.shared.system.smartspace.ISysuiUnlockAnimationController;
 import com.android.systemui.statusbar.CommandQueue;
 import com.android.systemui.statusbar.NotificationShadeWindowController;
+import com.android.systemui.statusbar.dynamicisland.DynamicIslandHomeTarget;
 import com.android.systemui.statusbar.phone.StatusBarWindowCallback;
 import com.android.systemui.statusbar.policy.CallbackController;
 import com.android.systemui.unfold.progress.UnfoldTransitionProgressForwarder;
@@ -522,6 +523,14 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
                         .goToSleep(event.getEventTime());
                 event.recycle();
             });
+        }
+
+        @Override
+        public Rect requestDynamicIslandHomeTarget(String packageName, int userId, int rotation) {
+            return verifyCallerAndClearCallingIdentity("requestDynamicIslandHomeTarget",
+                    () -> packageName == null || userId != mCurrentBoundedUserId
+                            ? null
+                            : DynamicIslandHomeTarget.request(packageName, userId, rotation));
         }
 
         private boolean verifyCaller(String reason) {

@@ -26,6 +26,7 @@ import android.graphics.Rect;
 import android.graphics.Region;
 import android.util.AttributeSet;
 import android.util.Log;
+import android.util.MathUtils;
 import android.view.DisplayCutout;
 import android.view.MotionEvent;
 import android.view.View;
@@ -56,6 +57,8 @@ public class PhoneStatusBarView extends FrameLayout {
     private int mRotationOrientation = -1;
     @Nullable
     private View mCutoutSpace;
+    @Nullable
+    private Rect mDynamicIslandReservation;
     @Nullable
     private DisplayCutout mDisplayCutout;
     @Nullable
@@ -340,9 +343,85 @@ public class PhoneStatusBarView extends FrameLayout {
         updateSafeInsets();
     }
 
+    /** Reserves horizontal space for the camera island in status-bar coordinates. */
+    public void setDynamicIslandReservation(@Nullable Rect bounds) {
+        if (mCutoutSpace == null || Objects.equals(mDynamicIslandReservation, bounds)) {
+            return;
+        }
+        mDynamicIslandReservation = bounds == null ? null : new Rect(bounds);
+        boolean reserve = bounds != null;
+        ViewGroup contents = requireViewById(R.id.status_bar_contents);
+        ViewGroup start = requireViewById(R.id.status_bar_start_side_container);
+        ViewGroup end = requireViewById(R.id.status_bar_end_side_container);
+        NotificationIconContainer notificationIcons = findViewById(R.id.notificationIcons);
+        if (notificationIcons != null) {
+            notificationIcons.setIslandCompact(reserve);
+        }
+        StatusIconContainer statusIcons = findViewById(R.id.statusIcons);
+        if (statusIcons != null) {
+            statusIcons.setIslandCompact(reserve);
+        }
+        contents.setClipChildren(reserve);
+        start.setClipChildren(reserve);
+        end.setClipChildren(reserve);
+        if (start instanceof StatusBarIconLane startLane) {
+            startLane.setCompact(reserve);
+        }
+        if (end instanceof StatusBarIconLane endLane) {
+            endLane.setCompact(reserve);
+        }
+        if (!reserve) {
+            updateIslandIconLanes(getWidth());
+        }
+        updateCutoutLocation();
+        // The row must remeasure even when the window's own measure specs are unchanged.
+        contents.requestLayout();
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        if (mDynamicIslandReservation != null) {
+            updateIslandIconLanes(MeasureSpec.getSize(widthMeasureSpec));
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+    }
+
+    private void updateIslandIconLanes(int statusBarWidth) {
+        LinearLayout contents = requireViewById(R.id.status_bar_contents);
+        View start = requireViewById(R.id.status_bar_start_side_container);
+        View end = requireViewById(R.id.status_bar_end_side_container);
+        LinearLayout.LayoutParams startParams = (LinearLayout.LayoutParams) start.getLayoutParams();
+        LinearLayout.LayoutParams endParams = (LinearLayout.LayoutParams) end.getLayoutParams();
+        if (mDynamicIslandReservation == null) {
+            startParams.width = endParams.width = 0;
+            startParams.weight = endParams.weight = 1f;
+            return;
+        }
+
+        int contentLeft = getPaddingLeft() + contents.getPaddingLeft();
+        int contentRight = Math.max(contentLeft,
+                statusBarWidth - getPaddingRight() - contents.getPaddingRight());
+        int islandLeft = MathUtils.constrain(
+                mDynamicIslandReservation.left, contentLeft, contentRight);
+        int islandRight = MathUtils.constrain(
+                mDynamicIslandReservation.right, islandLeft, contentRight);
+        int leftWidth = islandLeft - contentLeft;
+        int rightWidth = contentRight - islandRight;
+        startParams.width = contents.isLayoutRtl() ? rightWidth : leftWidth;
+        endParams.width = contents.isLayoutRtl() ? leftWidth : rightWidth;
+        startParams.weight = endParams.weight = 0f;
+        mCutoutSpace.getLayoutParams().width = islandRight - islandLeft;
+    }
+
     private void updateCutoutLocation() {
         // Not all layouts have a cutout (e.g., Car)
         if (mCutoutSpace == null) {
+            return;
+        }
+
+        if (mDynamicIslandReservation != null) {
+            mCutoutSpace.setVisibility(View.VISIBLE);
+            mCutoutSpace.getLayoutParams().height = LayoutParams.MATCH_PARENT;
             return;
         }
 

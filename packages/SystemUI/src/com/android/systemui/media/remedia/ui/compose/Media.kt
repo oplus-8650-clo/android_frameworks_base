@@ -1234,7 +1234,7 @@ private fun SeekBarThumb(
  * the [waveSpeedDpPerSec] controls the speed by which it seems to "move" horizontally.
  */
 @Composable
-private fun SeekBarTrack(
+internal fun SeekBarTrack(
     sliderState: SliderState,
     isSquiggly: Boolean,
     colors: SliderColors,

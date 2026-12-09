@@ -18,6 +18,7 @@ package com.android.systemui.statusbar.pipeline.shared.ui.composable
 
 import android.content.Context
 import android.graphics.Rect
+import android.view.Display
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -37,10 +38,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -96,7 +95,10 @@ import com.android.systemui.statusbar.chips.ui.compose.OngoingActivityChips
 import com.android.systemui.statusbar.core.NewStatusBarIcons
 import com.android.systemui.statusbar.core.StatusBarEventForwardingModernization
 import com.android.systemui.statusbar.core.StatusBarForDesktop
+import com.android.systemui.statusbar.dynamicisland.DynamicIsland
+import com.android.systemui.statusbar.dynamicisland.DynamicIslandInteractor
 import com.android.systemui.statusbar.events.domain.interactor.SystemStatusEventAnimationInteractor
+import com.android.systemui.statusbar.events.shared.model.SystemEventAnimationState
 import com.android.systemui.statusbar.layout.ui.viewmodel.AppHandlesViewModel
 import com.android.systemui.statusbar.notification.icon.ui.viewbinder.ConnectedDisplaysStatusBarNotificationIconViewStore
 import com.android.systemui.statusbar.notification.icon.ui.viewbinder.NotificationIconContainerStatusBarViewBinder
@@ -124,7 +126,7 @@ import com.android.systemui.statusbar.systemstatusicons.domain.interactor.System
 import com.android.systemui.statusbar.systemstatusicons.ui.compose.SystemStatusIcons
 import com.android.systemui.statusbar.systemstatusicons.ui.viewmodel.SystemStatusIconsViewModel
 import com.android.systemui.statusbar.ui.viewmodel.StatusBarRegionSamplingViewModel
-import com.android.systemui.util.boundsOnScreen
+import dagger.Lazy
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlinx.coroutines.DisposableHandle
@@ -149,6 +151,7 @@ constructor(
     @DisplayAware private val headlineViewModelFactory: HeadlineViewModel.Factory,
     private val statusBarRegionSamplingViewModelFactory: StatusBarRegionSamplingViewModel.Factory,
     private val shadeWindowRootView: WindowRootView,
+    private val dynamicIsland: Lazy<DynamicIslandInteractor>? = null,
 ) {
     fun create(root: ViewGroup, andThen: (ViewGroup) -> Unit): ComposeView {
         val composeView = ComposeView(root.context)
@@ -174,6 +177,7 @@ constructor(
                             statusBarRegionSamplingViewModelFactory,
                         onViewCreated = andThen,
                         modifier = Modifier.sysUiResTagContainer(),
+                        dynamicIsland = dynamicIsland,
                     )
                 }
             }
@@ -212,6 +216,7 @@ fun StatusBarRoot(
     statusBarRegionSamplingViewModelFactory: StatusBarRegionSamplingViewModel.Factory,
     onViewCreated: (ViewGroup) -> Unit,
     modifier: Modifier = Modifier,
+    dynamicIsland: Lazy<DynamicIslandInteractor>? = null,
 ) {
     val displayId = parent.context.displayId
     val statusBarViewModel =
@@ -255,6 +260,7 @@ fun StatusBarRoot(
         return
     }
 
+    var islandStatusBar by remember { mutableStateOf<PhoneStatusBarView?>(null) }
     Box {
         AndroidView(
             factory = { context ->
@@ -342,6 +348,7 @@ fun StatusBarRoot(
                     listener = null,
                 )
                 onViewCreated(phoneStatusBarView)
+                if (displayId == Display.DEFAULT_DISPLAY) islandStatusBar = phoneStatusBarView
                 phoneStatusBarView
             },
             modifier =
@@ -378,8 +385,28 @@ fun StatusBarRoot(
                     .thenIf(headlineViewModel != null) {
                         Modifier.drawWithHeadlineScrim(headlineViewModel!!)
                     },
-            onRelease = { touchableExclusionRegionDisposableHandle?.dispose() },
+            onRelease = {
+                touchableExclusionRegionDisposableHandle?.dispose()
+                if (islandStatusBar === it) islandStatusBar = null
+            },
         )
+
+        val phoneStatusBar = islandStatusBar
+        if (dynamicIsland != null && phoneStatusBar != null) {
+            Box(Modifier.matchParentSize()) {
+                val chips = statusBarViewModel.ongoingActivityChips
+                val systemInfo by statusBarViewModel.systemInfoCombinedVis.collectAsState()
+                val systemEventHasSpace =
+                    systemInfo.animationState == SystemEventAnimationState.Idle ||
+                        systemInfo.animationState == SystemEventAnimationState.ShowingPersistentDot
+                DynamicIsland(
+                    interactor = dynamicIsland.get(),
+                    statusBar = phoneStatusBar,
+                    allowChips = chips.areChipsAllowed && systemEventHasSpace,
+                    appHandles = appHandlesViewModel.appHandleBounds,
+                )
+            }
+        }
 
         if (StatusBarHeadline.isEnabled && headlineViewModel != null) {
             val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -619,19 +646,13 @@ private fun addEndSideComposable(
     phoneStatusBarView: PhoneStatusBarView,
     statusBarViewModel: HomeStatusBarViewModel,
 ) {
-    val endSideContainerView =
-        phoneStatusBarView.requireViewById<View>(R.id.status_bar_end_side_container)
     val systemStatusIconsComposeView =
         ComposeView(phoneStatusBarView.context).apply {
             setContent {
-                val endSideWidth by rememberViewWidthAsState(endSideContainerView)
-
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier =
-                        Modifier.widthIn(max = with(LocalDensity.current) { endSideWidth.toDp() })
-                            .sysUiResTagContainer(),
+                    modifier = Modifier.sysUiResTagContainer(),
                 ) {
                     SystemStatusIconsContainer(
                         viewModelFactory = statusBarViewModel.systemStatusIconsViewModelFactory,
@@ -712,26 +733,6 @@ private fun bindRegionSamplingViewModel(
 }
 
 /**
- * Tracks the width of a given [view] in pixels and returns it as a [MutableIntState]. The state is
- * updated whenever the view's layout changes.
- */
-@Composable
-private fun rememberViewWidthAsState(view: View): MutableIntState {
-    val viewWidth = remember(view) { mutableIntStateOf(view.boundsOnScreen.width()) }
-
-    DisposableEffect(view) {
-        val layoutListener =
-            View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                viewWidth.intValue = view.boundsOnScreen.width()
-            }
-        view.addOnLayoutChangeListener(layoutListener)
-
-        onDispose { view.removeOnLayoutChangeListener(layoutListener) }
-    }
-    return viewWidth
-}
-
-/**
  * A pointer input modifier that intercepts events and forwards them to a provided view if there is
  * a drag or swipe.
  *
@@ -750,7 +751,7 @@ fun Modifier.forwardDragAndSwipeToShadeRootView(
     touchSlop: Float,
     onDown: (downPosition: Offset, size: IntSize, isConsumed: Boolean) -> Unit,
 ): Modifier =
-    pointerInput(view) {
+    pointerInput(view, touchSlop) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
             val isConsumed = down.isConsumed
@@ -772,7 +773,6 @@ fun Modifier.forwardDragAndSwipeToShadeRootView(
                         // If we are already intercepting, dispatch and consume.
                         dispatchAndConsume(event, view)
                     } else {
-                        // If not intercepting, check if we should start.
                         val dy = mainChange.position.y - down.position.y
                         if (abs(dy) > touchSlop) {
                             isIntercepting = true
