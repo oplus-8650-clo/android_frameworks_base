@@ -30,6 +30,7 @@ import android.hardware.vibrator.IVibrator;
 import android.hardware.vibrator.IVibratorManager;
 import android.hardware.vibrator.PwleV2Primitive;
 import android.hardware.vibrator.VendorEffect;
+import android.media.AudioSystem;
 import android.os.BadParcelableException;
 import android.os.Binder;
 import android.os.Handler;
@@ -122,6 +123,9 @@ class VintfHalVibrator {
     /** Default implementation for devices with {@link IVibrator} available. */
     static final class DefaultHalVibrator implements HalVibrator {
         private static final String TAG = "DefaultHalVibrator";
+        // Leave room within the conductor's callback timeout for routes without local audio.
+        private static final long RING_STREAM_TIMEOUT_MS = 500;
+        private static final long RING_STREAM_POLL_MS = 10;
 
         private final Object mLock = new Object();
         @GuardedBy("mLock")
@@ -130,6 +134,10 @@ class VintfHalVibrator {
         private boolean mPlayingLivetapWaveform;
         @GuardedBy("mLock")
         private long mShortHapticEndTime;
+        @GuardedBy("mLock")
+        private long mRingtoneVibrationId = -1;
+        @GuardedBy("mLock")
+        private long mNextRingtoneLoop;
         private final int mVibratorId;
         private final VintfSupplier<IVibrator> mHalSupplier;
         private final Handler mHandler;
@@ -717,6 +725,13 @@ class VintfHalVibrator {
                         allEffects.add(e);
                     }
                 }
+                if (mLivetapWaveforms != null) {
+                    for (int e : VibrationEffect.RINGTONES) {
+                        if (allEffects.indexOf(e) < 0 && mLivetapWaveforms.getRingtone(e) != null) {
+                            allEffects.add(e);
+                        }
+                    }
+                }
                 builder.setSupportedEffects(allEffects.toArray());
             } else {
                 getValue(IVibrator::getSupportedEffects, builder::setSupportedEffects,
@@ -875,11 +890,54 @@ class VintfHalVibrator {
             int intensity = LiveTapWaveforms.prebakedMotorLevel(strength, usage);
             stopLivetap();
             long duration = playLivetapWaveform(waveform, intensity);
-            if (duration > 0) {
+            if (duration > 0 && waveform.requiresAudioReady()) {
+                updateStateAndNotifyListenersLocked(State.VIBRATING);
+                scheduleRingtoneStart(vibrationId, stepId, intensity, duration);
+            } else if (duration > 0) {
                 scheduleLivetapFinish(duration, /* singleWaveform= */ true, standalone,
                         newVibrationCallback(vibrationId, stepId));
             }
             return duration;
+        }
+
+        @GuardedBy("mLock")
+        private void scheduleRingtoneStart(long vibrationId, long stepId, int intensity,
+                long periodMs) {
+            // Stock AudioFlinger signals RingTrack when playback starts. The HAL has already
+            // queued the RTP. Wait for the ring stream without blocking the vibration thread.
+            Object token = mCompositionToken;
+            long timeout = SystemClock.uptimeMillis() + RING_STREAM_TIMEOUT_MS;
+            Runnable callback = newVibrationCallback(vibrationId, stepId);
+            mHandler.postAtTime(new Runnable() {
+                @Override
+                public void run() {
+                    boolean active = AudioSystem.isStreamActive(AudioSystem.STREAM_RING, 0);
+                    synchronized (mLock) {
+                        if (token != mCompositionToken) {
+                            return;
+                        }
+                        long now = SystemClock.uptimeMillis();
+                        // Some remote routes never expose a local ring stream.
+                        if (!active && now < timeout && vibrationId != mRingtoneVibrationId) {
+                            mHandler.postAtTime(this, token, now + RING_STREAM_POLL_MS);
+                            return;
+                        }
+                        // Keep the audio loop phase across HAL stop/start and callback latency.
+                        if (mRingtoneVibrationId != vibrationId
+                                || mNextRingtoneLoop + periodMs <= now) {
+                            mRingtoneVibrationId = vibrationId;
+                            mNextRingtoneLoop = now;
+                        }
+                        mNextRingtoneLoop += periodMs;
+                        if (!mRichTapService.signalLivetapAudioReady(intensity)) {
+                            // Clear the queued RTP. Retry only on the next audio loop.
+                            stopLivetapWaveform();
+                            updateStateAndNotifyListenersLocked(State.IDLE);
+                        }
+                        postLivetapFinish(mNextRingtoneLoop, callback);
+                    }
+                }
+            }, token, SystemClock.uptimeMillis());
         }
 
         @GuardedBy("mLock")
@@ -954,6 +1012,12 @@ class VintfHalVibrator {
                     return;
                 }
             }
+            postLivetapFinish(endTime, callback);
+            updateStateAndNotifyListenersLocked(State.VIBRATING);
+        }
+
+        @GuardedBy("mLock")
+        private void postLivetapFinish(long endTime, @Nullable Runnable callback) {
             Object token = mCompositionToken;
             mHandler.postAtTime(() -> {
                 synchronized (mLock) {
@@ -967,7 +1031,6 @@ class VintfHalVibrator {
                     callback.run();
                 }
             }, token, endTime);
-            updateStateAndNotifyListenersLocked(State.VIBRATING);
         }
 
         @GuardedBy("mLock")

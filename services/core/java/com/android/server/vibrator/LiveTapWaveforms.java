@@ -51,6 +51,9 @@ final class LiveTapWaveforms {
     static final int POP = 49;
     static final int TICK = 68;
     static final int STRONG_GRANULAR = 69;
+    private static final int ONEPLUS_TUNE = 204;
+    private static final int ONEPLUS_TUNE_RHYTHM = 205;
+    private static final int ONEPLUS_NEW_FEELING = 345;
     // Internal keys for the keyboard roles named by the device XML.
     static final int KEYBOARD_LIGHT = -2;
     static final int KEYBOARD_MEDIUM = -3;
@@ -68,7 +71,7 @@ final class LiveTapWaveforms {
     private static final int MAX_MOTOR_LEVEL = 2400;
     private static final int MOTOR_LEVEL_STEP = 100;
 
-    record Waveform(int id, int durationMs, boolean rtp) {}
+    record Waveform(int id, int durationMs, boolean rtp, boolean requiresAudioReady) {}
 
     private static final class Config {
         private static final LiveTapWaveforms INSTANCE = load(
@@ -122,7 +125,31 @@ final class LiveTapWaveforms {
                 default -> fallback;
             };
         }
+        if (usage == VibrationAttributes.USAGE_RINGTONE && fallback == null) {
+            return getRingtone(effectId);
+        }
         return fallback;
+    }
+
+    @Nullable
+    Waveform getRingtone(int effectId) {
+        // The audio loop includes the trailing silence in the RTP waveform.
+        return switch (effectId) {
+            case 6 -> getRingtone(ONEPLUS_TUNE, "OnePlus_tune", 15_412);
+            case 7 -> getRingtone(ONEPLUS_TUNE_RHYTHM, "OnePlus_tune_rhythm", 20_845);
+            case 8 -> getRingtone(ONEPLUS_NEW_FEELING, "OnePlus_new_feeling", 19_283);
+            default -> null;
+        };
+    }
+
+    @Nullable
+    private Waveform getRingtone(int effectId, String name, int loopDurationMs) {
+        Waveform waveform = get(effectId);
+        if (waveform == null || !waveform.rtp() || !new File(Environment.getProductDirectory(),
+                "media/audio/ringtones/" + name + ".ogg").isFile()) {
+            return null;
+        }
+        return new Waveform(waveform.id(), loopDurationMs, true, true);
     }
 
     @Nullable
@@ -207,7 +234,8 @@ final class LiveTapWaveforms {
                     String type = parser.getAttributeValue(null, "type");
                     if (key != -1 && id > 0 && duration > 0
                             && ("RAM".equals(type) || "RTP".equals(type))) {
-                        entries.put(key, new Waveform(id, duration, "RTP".equals(type)));
+                        entries.put(key, new Waveform(id, duration,
+                                "RTP".equals(type), false));
                     }
                 }
             }
@@ -231,7 +259,8 @@ final class LiveTapWaveforms {
             case "effect_razer_clicky_press" -> PRIMITIVE_CLICK;
             case "effect_razer_linear_press" -> PRIMITIVE_TICK;
             case null, default -> switch (effectId) {
-                case CLICK, HEAVY_CLICK, THUD, DOUBLE_CLICK, POP, TICK, STRONG_GRANULAR -> effectId;
+                case CLICK, HEAVY_CLICK, THUD, DOUBLE_CLICK, POP, TICK, STRONG_GRANULAR,
+                        ONEPLUS_TUNE, ONEPLUS_TUNE_RHYTHM, ONEPLUS_NEW_FEELING -> effectId;
                 default -> -1;
             };
         };

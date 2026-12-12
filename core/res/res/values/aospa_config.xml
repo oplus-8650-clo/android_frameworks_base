@@ -159,4 +159,7 @@
          Devices with SI haptic motors (e.g. OnePlus) should set this to true. -->
     <bool name="config_usesLivetapVibration">false</bool>
 
+    <!-- Product ringtones to offer in pickers that only list user media. -->
+    <string-array name="config_preloadedUserRingtones" translatable="false" />
+
 </resources>
