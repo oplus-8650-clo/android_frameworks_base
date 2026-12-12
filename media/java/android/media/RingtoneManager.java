@@ -65,6 +65,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -1422,6 +1423,7 @@ public class RingtoneManager {
     @SystemApi
     @RequiresPermission(android.Manifest.permission.WRITE_SETTINGS)
     public static void ensureDefaultRingtones(@NonNull Context context) {
+        installPreloadedRingtones(context);
         for (int type : new int[] {
                 TYPE_RINGTONE,
                 TYPE_NOTIFICATION,
@@ -1439,6 +1441,41 @@ public class RingtoneManager {
             if (ringtoneUri != null) {
                 RingtoneManager.setActualDefaultRingtoneUri(context, type, ringtoneUri);
                 Settings.System.putInt(context.getContentResolver(), setting, 1);
+            }
+        }
+    }
+
+    // MediaProvider calls this after scanning internal audio and before scanning shared storage.
+    // Track each file independently so an OTA can add tones without restoring deleted ones.
+    private static synchronized void installPreloadedRingtones(Context context) {
+        String[] names = context.getResources().getStringArray(
+                com.android.internal.R.array.config_preloadedUserRingtones);
+        if (names.length == 0 || !Environment.MEDIA_MOUNTED.equals(
+                Environment.getExternalStorageState())) {
+            return;
+        }
+        var installed = context.getSharedPreferences("preloaded_ringtones", Context.MODE_PRIVATE);
+        File source = new File(Environment.getProductDirectory(), "media/audio/ringtones");
+        File target = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_RINGTONES);
+        for (String name : names) {
+            if (installed.getBoolean(name, false) || !name.equals(new File(name).getName())) {
+                continue;
+            }
+            File destination = new File(target, name);
+            try {
+                if (!destination.exists()) {
+                    Files.createDirectories(target.toPath());
+                    File temp = File.createTempFile(".ringtone", ".tmp", target);
+                    try {
+                        FileUtils.copy(new File(source, name), temp);
+                        Files.move(temp.toPath(), destination.toPath());
+                    } finally {
+                        temp.delete();
+                    }
+                }
+                installed.edit().putBoolean(name, true).apply();
+            } catch (IOException | SecurityException e) {
+                Log.w(TAG, "Could not install ringtone " + name, e);
             }
         }
     }

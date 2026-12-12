@@ -104,5 +104,6 @@
 
     <!-- Whether to use LiveTap vibration -->
     <java-symbol type="bool" name="config_usesLivetapVibration" />
+    <java-symbol type="array" name="config_preloadedUserRingtones" />
 
 </resources>

@@ -50,6 +50,8 @@ public class RichTapVibratorService {
     private static final String TAG = RichTapVibratorService.class.getSimpleName();
     private static final String VIBRATOR_DESCRIPTOR = IVibrator.DESCRIPTOR + "/default";
     private static final boolean DEBUG = false;
+    // AUDIO_READY_STATUS in the OPlus haptic driver releases a queued ringtone RTP.
+    private static final int AUDIO_READY_STATUS = 1024;
     private final IRichtapCallback mCallback;
     private final boolean mIsLivetapDevice;
     private volatile boolean mStandaloneLivetapEffect;
@@ -348,6 +350,16 @@ public class RichTapVibratorService {
                 throw new UnsupportedOperationException("LiveTap extension unavailable");
             }
             service.linearMotorVibratorOn(waveform.id(), intensity, waveform.rtp());
+        });
+    }
+
+    boolean signalLivetapAudioReady(int intensity) {
+        return runOnService("Failed to release LiveTap ringtone", () -> {
+            IOplusVibrator service = mOplusVibratorService;
+            if (service == null) {
+                throw new UnsupportedOperationException("LiveTap extension unavailable");
+            }
+            service.linearMotorVibratorOn(AUDIO_READY_STATUS, intensity, true);
         });
     }
 
