@@ -17426,6 +17426,13 @@ public final class Settings {
         public static final String DEFAULT_DNS_SERVER = "default_dns_server";
 
         /**
+         * Whether Wi-Fi networks should use their own DNS instead of Private DNS.
+         * Set to 1 to disable Private DNS on Wi-Fi. Defaults to 0.
+         * @hide
+         */
+        public static final String PRIVATE_DNS_DISABLE_ON_WIFI = "private_dns_disable_on_wifi";
+
+        /**
          * The requested Private DNS mode (string), and an accompanying specifier (string).
          *
          * Currently, the specifier holds the chosen provider name when the mode requests
